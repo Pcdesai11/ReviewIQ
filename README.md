@@ -63,3 +63,5 @@ The repo includes a [`render.yaml`](./render.yaml) blueprint that provisions:
 Verify: `GET https://<reviewiq-api-url>/health` should return `{"status":"ok",...}`.
 
 > **Note:** Starter plans avoid free-tier sleep limits on workers. The worker must stay running for PR/CI analysis to process.
+
+<!-- test PR for ReviewIQ end-to-end -->
