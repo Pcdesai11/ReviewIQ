@@ -83,6 +83,6 @@ services:
 
 databases:
   - name: reviewiq-db
-    plan: starter
+    plan: basic-256mb
     databaseName: reviewiq
     user: reviewiq
