@@ -19,6 +19,19 @@ def _enqueue(event_type: EventType, payload: dict[str, Any]) -> None:
     EVENTS_ENQUEUED.labels(event_type=event_type.value).inc()
 
 
+def _parse_github_payload(body: bytes, content_type: str | None) -> dict[str, Any]:
+    if not body:
+        return {}
+    if content_type and "application/x-www-form-urlencoded" in content_type:
+        from urllib.parse import parse_qs
+
+        parsed = parse_qs(body.decode("utf-8"))
+        payload_parts = parsed.get("payload")
+        if payload_parts:
+            return json.loads(payload_parts[0])
+    return json.loads(body)
+
+
 @router.post("/github")
 async def github_webhook(
     request: Request,
@@ -26,6 +39,7 @@ async def github_webhook(
     x_hub_signature_256: str | None = Header(default=None),
 ):
     body = await request.body()
+    content_type = request.headers.get("content-type")
 
     if settings.github_webhook_secret:
         if not x_hub_signature_256:
@@ -38,7 +52,10 @@ async def github_webhook(
         if not hmac.compare_digest(expected, x_hub_signature_256):
             raise HTTPException(status_code=401, detail="Invalid signature")
 
-    payload: dict[str, Any] = json.loads(body) if body else {}
+    try:
+        payload: dict[str, Any] = _parse_github_payload(body, content_type)
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
     event_name = x_github_event or "unknown"
     WEBHOOKS_RECEIVED.labels(event=event_name).inc()
 
