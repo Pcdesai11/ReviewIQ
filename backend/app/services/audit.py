@@ -16,9 +16,11 @@ def write_audit(
     prompt: str,
     output: str,
     action_taken: str,
+    workspace_id: str | None = None,
 ) -> AuditLog:
     row = AuditLog(
         id=str(uuid.uuid4()),
+        workspace_id=workspace_id,
         analysis_type=analysis_type,
         subject_id=subject_id,
         model_provider=model_provider,

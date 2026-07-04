@@ -26,7 +26,7 @@ def _extract_failed_tests(log_text: str) -> list[str]:
     return list(names)[:20]
 
 
-def record_test_outcomes(db: Session, payload: dict) -> list[FlakyTestFlag]:
+def record_test_outcomes(db: Session, payload: dict, *, workspace_id: str | None = None) -> list[FlakyTestFlag]:
     run = payload.get("workflow_run") or payload
     repo_full = payload.get("repository", {}).get("full_name", "")
     run_id = str(run.get("id", uuid.uuid4().hex[:8]))
@@ -48,6 +48,7 @@ def record_test_outcomes(db: Session, payload: dict) -> list[FlakyTestFlag]:
         db.add(
             TestRunRecord(
                 id=str(uuid.uuid4()),
+                workspace_id=workspace_id,
                 repo=repo_full or "unknown",
                 test_name=test_name,
                 suite=(run.get("name") or "ci")[:256],
@@ -61,6 +62,7 @@ def record_test_outcomes(db: Session, payload: dict) -> list[FlakyTestFlag]:
         db.add(
             TestRunRecord(
                 id=str(uuid.uuid4()),
+                workspace_id=workspace_id,
                 repo=repo_full or "unknown",
                 test_name="__workflow_success__",
                 suite=(run.get("name") or "ci")[:256],
@@ -115,6 +117,7 @@ def record_test_outcomes(db: Session, payload: dict) -> list[FlakyTestFlag]:
         else:
             row = FlakyTestFlag(
                 id=flag_id,
+                workspace_id=workspace_id,
                 name=test_name,
                 suite=suite,
                 confidence=confidence,
@@ -136,6 +139,7 @@ def record_test_outcomes(db: Session, payload: dict) -> list[FlakyTestFlag]:
             prompt=f"test={test_name} fails={fails} total={total}\n{log_text[:4000]}",
             output=f'{{"confidence": {confidence}, "rationale": "{rationale}"}}',
             action_taken="flagged" if confidence >= 50 else "watching",
+            workspace_id=workspace_id,
         )
         ANALYSES_COMPLETED.labels(analysis_type="flakiness").inc()
 

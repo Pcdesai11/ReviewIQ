@@ -5,6 +5,7 @@ from sqlalchemy import engine_from_config, pool
 
 from app.config import settings
 from app.db.session import Base
+from app.db import tenant  # noqa: F401 — register SaaS models for Alembic
 
 config = context.config
 config.set_main_option("sqlalchemy.url", settings.database_url)

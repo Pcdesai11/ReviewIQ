@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
 
 export default function Header() {
+  const saasMode = import.meta.env.VITE_SAAS_MODE === 'true'
+
   return (
     <header className="border-b border-hairline bg-ivory/75 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl items-baseline justify-between px-6 py-5 sm:px-10">
@@ -32,6 +34,14 @@ export default function Header() {
           >
             Home
           </Link>
+          {saasMode && (
+            <Link
+              to="/settings"
+              className="font-sans text-xs text-ink-muted transition-colors duration-300 hover:text-ink"
+            >
+              Settings
+            </Link>
+          )}
           <span className="hidden font-mono text-xs text-ink-muted lg:inline">
             platform/* &middot; main
           </span>
