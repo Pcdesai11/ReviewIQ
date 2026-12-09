@@ -1,0 +1,7 @@
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+reviewiq.db
+.env
+.pytest_cache

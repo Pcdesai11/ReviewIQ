@@ -17,6 +17,15 @@ def _private_key_pem() -> str:
     return raw.replace("\\n", "\n")
 
 
+def _rs256_available() -> bool:
+    try:
+        import cryptography  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 class GitHubAppClient:
     """GitHub App JWT auth and installation access tokens."""
 
@@ -25,9 +34,14 @@ class GitHubAppClient:
 
     @property
     def configured(self) -> bool:
-        return bool(settings.github_app_id and _private_key_pem())
+        return bool(settings.github_app_id and _private_key_pem() and _rs256_available())
 
     def _app_jwt(self) -> str:
+        if not _rs256_available():
+            raise RuntimeError(
+                "cryptography package required for GitHub App JWT (install on Linux/Render, "
+                "or skip GitHub App locally on Windows ARM)"
+            )
         now = int(time.time())
         payload = {
             "iat": now - 60,
