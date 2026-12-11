@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.db.session import PullRequestRisk
-from app.integrations.github import github_client
+from app.integrations.github import github_client, github_client_for_token
+from app.integrations.github_app import github_app_client
 from app.llm import get_llm
 from app.llm.heuristics import score_diff_heuristic
 from app.metrics.prometheus import ANALYSES_COMPLETED, LLM_CALLS
@@ -26,7 +27,13 @@ def _parse_llm_risk(content: str, fallback_score: int, fallback_rationale: str) 
         return min(score, 100), content.strip()[:500] or fallback_rationale
 
 
-def analyze_pull_request(db: Session, payload: dict) -> PullRequestRisk | None:
+def analyze_pull_request(
+    db: Session,
+    payload: dict,
+    *,
+    workspace_id: str | None = None,
+    installation_id: int | None = None,
+) -> PullRequestRisk | None:
     pr = payload.get("pull_request") or payload
     repo_full = payload.get("repository", {}).get("full_name", "")
     if not repo_full and "repo" in payload:
@@ -40,10 +47,16 @@ def analyze_pull_request(db: Session, payload: dict) -> PullRequestRisk | None:
     owner, repo = repo_full.split("/", 1)
     pr_id = f"{repo_full}#{number}"
 
+    client = github_client
+    if installation_id:
+        token = github_app_client.get_installation_token(installation_id)
+        if token:
+            client = github_client_for_token(token)
+
     diff_text = ""
-    if github_client.available:
+    if client.available:
         try:
-            diff_text = github_client.get_pull_diff(owner, repo, number)
+            diff_text = client.get_pull_diff(owner, repo, number)
         except Exception as exc:
             logger.warning("Could not fetch diff: %s", exc)
 
@@ -90,10 +103,12 @@ def analyze_pull_request(db: Session, payload: dict) -> PullRequestRisk | None:
         existing.files_changed = files_changed
         existing.risk_score = risk_score
         existing.rationale = rationale
+        existing.workspace_id = workspace_id or existing.workspace_id
         row = existing
     else:
         row = PullRequestRisk(
             id=pr_id,
+            workspace_id=workspace_id,
             title=title,
             repo=repo_full,
             author=author,
@@ -114,7 +129,7 @@ def analyze_pull_request(db: Session, payload: dict) -> PullRequestRisk | None:
             f"{rationale}\n\n"
             f"_Threshold: {settings.risk_threshold}. Please review carefully._"
         )
-        if github_client.create_issue_comment(owner, repo, number, comment):
+        if client.create_issue_comment(owner, repo, number, comment):
             action = f"scored + commented (score >= {settings.risk_threshold})"
 
     write_audit(
@@ -126,6 +141,7 @@ def analyze_pull_request(db: Session, payload: dict) -> PullRequestRisk | None:
         prompt=prompt[:10000],
         output=llm_output[:5000],
         action_taken=action,
+        workspace_id=workspace_id,
     )
     ANALYSES_COMPLETED.labels(analysis_type="diff_risk").inc()
     return row

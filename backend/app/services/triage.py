@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.db.session import CITriage
-from app.integrations.github import github_client
+from app.integrations.github import github_client, github_client_for_token
+from app.integrations.github_app import github_app_client
 from app.llm import get_llm
 from app.llm.heuristics import classify_triage_heuristic
 from app.metrics.prometheus import ANALYSES_COMPLETED, LLM_CALLS
@@ -23,7 +24,13 @@ def _parse_llm_triage(content: str, fallback_class: str, fallback_summary: str) 
         return fallback_class, content.strip()[:500] or fallback_summary
 
 
-def analyze_workflow_run(db: Session, payload: dict) -> CITriage | None:
+def analyze_workflow_run(
+    db: Session,
+    payload: dict,
+    *,
+    workspace_id: str | None = None,
+    installation_id: int | None = None,
+) -> CITriage | None:
     run = payload.get("workflow_run") or payload
     conclusion = run.get("conclusion")
     if conclusion not in ("failure", "cancelled", "timed_out"):
@@ -40,9 +47,14 @@ def analyze_workflow_run(db: Session, payload: dict) -> CITriage | None:
         return None
 
     owner, repo = repo_full.split("/", 1) if "/" in repo_full else ("", repo_full)
+    client = github_client
+    if installation_id:
+        token = github_app_client.get_installation_token(installation_id)
+        if token:
+            client = github_client_for_token(token)
     log_text = ""
-    if owner and run_id and github_client.available:
-        log_text = github_client.download_workflow_logs(owner, repo, int(run_id))
+    if owner and run_id and client.available:
+        log_text = client.download_workflow_logs(owner, repo, int(run_id))
 
     log_text = log_text or f"{workflow_name} {conclusion} {run.get('display_title', '')}"
 
@@ -74,6 +86,7 @@ def analyze_workflow_run(db: Session, payload: dict) -> CITriage | None:
 
     row = CITriage(
         id=ci_id,
+        workspace_id=workspace_id,
         run=f"{repo.split('/')[-1] if '/' in repo_full else repo} · {workflow_name} #{run_number}",
         commit=commit or "unknown",
         classification=classification,
@@ -94,6 +107,7 @@ def analyze_workflow_run(db: Session, payload: dict) -> CITriage | None:
         prompt=prompt[:10000],
         output=llm_output[:5000],
         action_taken=f"classified as {classification}",
+        workspace_id=workspace_id,
     )
     ANALYSES_COMPLETED.labels(analysis_type="triage").inc()
     return row

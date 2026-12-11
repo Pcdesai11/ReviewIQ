@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from sqlalchemy import DateTime, Integer, String, Text, create_engine
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 from app.config import settings
@@ -18,6 +18,7 @@ class PullRequestRisk(Base):
     __tablename__ = "pull_request_risks"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(512), nullable=False)
     repo: Mapped[str] = mapped_column(String(256), nullable=False)
     author: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -33,6 +34,7 @@ class FlakyTestFlag(Base):
     __tablename__ = "flaky_test_flags"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=True, index=True)
     name: Mapped[str] = mapped_column(String(512), nullable=False)
     suite: Mapped[str] = mapped_column(String(256), nullable=False)
     confidence: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -46,6 +48,7 @@ class CITriage(Base):
     __tablename__ = "ci_triages"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=True, index=True)
     run: Mapped[str] = mapped_column(String(256), nullable=False)
     commit: Mapped[str] = mapped_column(String(64), nullable=False)
     classification: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -60,6 +63,7 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=True, index=True)
     analysis_type: Mapped[str] = mapped_column(String(32), nullable=False)
     subject_id: Mapped[str] = mapped_column(String(128), nullable=False)
     model_provider: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -76,6 +80,7 @@ class TestRunRecord(Base):
     __tablename__ = "test_run_records"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("workspaces.id"), nullable=True, index=True)
     repo: Mapped[str] = mapped_column(String(256), nullable=False)
     test_name: Mapped[str] = mapped_column(String(512), nullable=False)
     suite: Mapped[str] = mapped_column(String(256), nullable=False, default="")

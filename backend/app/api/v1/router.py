@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from app.auth.deps import AuthContext, get_optional_auth
+from app.config import settings
 from app.db.session import AuditLog, CITriage, FlakyTestFlag, PullRequestRisk, get_db
 from app.schemas.results import (
     AuditLogListOut,
@@ -21,6 +23,18 @@ from app.schemas.results import (
 router = APIRouter(prefix="/v1", tags=["results"])
 
 
+def get_api_context(ctx: AuthContext | None = Depends(get_optional_auth)) -> AuthContext | None:
+    if settings.saas_mode and not ctx:
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return ctx
+
+
+def _scoped(query, model, ctx: AuthContext | None):
+    if ctx:
+        return query.filter(model.workspace_id == ctx.workspace.id)
+    return query
+
+
 def _minutes_ago(reported_at: datetime) -> int:
     now = datetime.now(timezone.utc)
     if reported_at.tzinfo is None:
@@ -29,28 +43,34 @@ def _minutes_ago(reported_at: datetime) -> int:
 
 
 @router.get("/pulls", response_model=list[PullRequestRiskOut])
-def list_pulls(db: Session = Depends(get_db)):
-    rows = db.query(PullRequestRisk).order_by(PullRequestRisk.risk_score.desc()).all()
+def list_pulls(db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
+    rows = _scoped(db.query(PullRequestRisk), PullRequestRisk, ctx).order_by(
+        PullRequestRisk.risk_score.desc()
+    ).all()
     return rows
 
 
 @router.get("/pulls/{pull_id}/risk", response_model=PullRequestRiskOut)
-def get_pull_risk(pull_id: str, db: Session = Depends(get_db)):
+def get_pull_risk(pull_id: str, db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
     row = db.get(PullRequestRisk, pull_id)
     if not row:
+        raise HTTPException(status_code=404, detail=f"Pull request {pull_id} not found")
+    if ctx and row.workspace_id and row.workspace_id != ctx.workspace.id:
         raise HTTPException(status_code=404, detail=f"Pull request {pull_id} not found")
     return row
 
 
 @router.get("/tests/flaky", response_model=FlakyTestListOut)
-def list_flaky_tests(db: Session = Depends(get_db)):
-    rows = db.query(FlakyTestFlag).order_by(FlakyTestFlag.confidence.desc()).all()
+def list_flaky_tests(db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
+    rows = _scoped(db.query(FlakyTestFlag), FlakyTestFlag, ctx).order_by(
+        FlakyTestFlag.confidence.desc()
+    ).all()
     return FlakyTestListOut(tests=[FlakyTestOut.model_validate(r) for r in rows])
 
 
 @router.get("/ci-runs/triage", response_model=CITriageListOut)
-def list_ci_triage(db: Session = Depends(get_db)):
-    rows = db.query(CITriage).order_by(CITriage.reported_at.desc()).all()
+def list_ci_triage(db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
+    rows = _scoped(db.query(CITriage), CITriage, ctx).order_by(CITriage.reported_at.desc()).all()
     items = [
         CITriageOut(
             id=r.id,
@@ -66,9 +86,11 @@ def list_ci_triage(db: Session = Depends(get_db)):
 
 
 @router.get("/ci-runs/{run_id}/triage", response_model=CITriageOut)
-def get_ci_triage(run_id: str, db: Session = Depends(get_db)):
+def get_ci_triage(run_id: str, db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
     row = db.get(CITriage, run_id)
     if not row:
+        raise HTTPException(status_code=404, detail=f"CI run {run_id} not found")
+    if ctx and row.workspace_id and row.workspace_id != ctx.workspace.id:
         raise HTTPException(status_code=404, detail=f"CI run {run_id} not found")
     return CITriageOut(
         id=row.id,
@@ -81,13 +103,16 @@ def get_ci_triage(run_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/metrics/summary", response_model=MetricsSummaryOut)
-def get_metrics_summary(db: Session = Depends(get_db)):
-    avg_risk = db.query(func.avg(PullRequestRisk.risk_score)).scalar() or 0
-    high_risk = db.query(PullRequestRisk).filter(PullRequestRisk.risk_score >= 70).count()
-    flaky_count = db.query(FlakyTestFlag).count()
+def get_metrics_summary(db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
+    pr_q = _scoped(db.query(PullRequestRisk), PullRequestRisk, ctx)
+    avg_risk = pr_q.with_entities(func.avg(PullRequestRisk.risk_score)).scalar() or 0
+    high_risk = pr_q.filter(PullRequestRisk.risk_score >= 70).count()
+    flaky_count = _scoped(db.query(FlakyTestFlag), FlakyTestFlag, ctx).count()
 
     start_of_day = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    triaged_today = db.query(CITriage).filter(CITriage.reported_at >= start_of_day).count()
+    triaged_today = (
+        _scoped(db.query(CITriage), CITriage, ctx).filter(CITriage.reported_at >= start_of_day).count()
+    )
 
     return MetricsSummaryOut(
         average_risk=round(float(avg_risk), 1),
@@ -98,7 +123,7 @@ def get_metrics_summary(db: Session = Depends(get_db)):
 
 
 @router.get("/metrics/trends", response_model=MetricsTrendOut)
-def get_metrics_trends(db: Session = Depends(get_db)):
+def get_metrics_trends(db: Session = Depends(get_db), ctx: AuthContext | None = Depends(get_api_context)):
     now = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     points: list[TrendPoint] = []
 
@@ -108,19 +133,19 @@ def get_metrics_trends(db: Session = Depends(get_db)):
         label = day_start.strftime("%Y-%m-%d")
 
         prs = (
-            db.query(PullRequestRisk)
+            _scoped(db.query(PullRequestRisk), PullRequestRisk, ctx)
             .filter(PullRequestRisk.created_at >= day_start, PullRequestRisk.created_at < day_end)
             .all()
         )
         avg_risk = round(sum(p.risk_score for p in prs) / len(prs), 1) if prs else 0.0
 
         flaky = (
-            db.query(FlakyTestFlag)
+            _scoped(db.query(FlakyTestFlag), FlakyTestFlag, ctx)
             .filter(FlakyTestFlag.created_at >= day_start, FlakyTestFlag.created_at < day_end)
             .count()
         )
         triage = (
-            db.query(CITriage)
+            _scoped(db.query(CITriage), CITriage, ctx)
             .filter(CITriage.reported_at >= day_start, CITriage.reported_at < day_end)
             .count()
         )
@@ -138,9 +163,15 @@ def get_metrics_trends(db: Session = Depends(get_db)):
 
 
 @router.get("/audit", response_model=AuditLogListOut)
-def list_audit_logs(limit: int = 50, db: Session = Depends(get_db)):
+def list_audit_logs(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    ctx: AuthContext | None = Depends(get_api_context),
+):
     limit = min(max(limit, 1), 200)
-    rows = db.query(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit).all()
+    rows = (
+        _scoped(db.query(AuditLog), AuditLog, ctx).order_by(AuditLog.created_at.desc()).limit(limit).all()
+    )
     return AuditLogListOut(
         items=[
             AuditLogOut(

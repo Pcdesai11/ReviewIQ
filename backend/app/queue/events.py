@@ -14,6 +14,8 @@ class EventType(str, Enum):
 class QueueEvent(BaseModel):
     type: EventType
     payload: dict[str, Any]
+    workspace_id: str | None = None
+    installation_id: int | None = None
     received_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     def to_json(self) -> str:

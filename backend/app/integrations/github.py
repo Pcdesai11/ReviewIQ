@@ -9,8 +9,8 @@ logger = logging.getLogger(__name__)
 
 
 class GitHubClient:
-    def __init__(self) -> None:
-        self._token = settings.github_token
+    def __init__(self, token: str | None = None) -> None:
+        self._token = token or settings.github_token
         self._base = settings.github_api_base.rstrip("/")
 
     @property
@@ -99,3 +99,7 @@ class GitHubClient:
 
 
 github_client = GitHubClient()
+
+
+def github_client_for_token(token: str | None) -> GitHubClient:
+    return GitHubClient(token=token)

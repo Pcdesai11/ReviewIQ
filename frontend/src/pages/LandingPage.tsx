@@ -2,6 +2,8 @@ import { Link } from 'react-router-dom'
 import FadeIn from '../components/FadeIn'
 import { useLandingPreview } from '../hooks/useDashboardData'
 
+const SAAS_MODE = import.meta.env.VITE_SAAS_MODE === 'true'
+
 const features = [
   {
     title: 'Risk-ranked pull requests',
@@ -37,10 +39,10 @@ export default function LandingPage() {
             ReviewIQ
           </Link>
           <Link
-            to="/dashboard"
+            to={SAAS_MODE ? '/sign-in' : '/dashboard'}
             className="rounded-sm border border-hairline bg-cream px-4 py-2 font-sans text-sm text-ink transition-all duration-300 hover:border-brass hover:bg-brass/5"
           >
-            Open Dashboard
+            {SAAS_MODE ? 'Get started' : 'Open Dashboard'}
           </Link>
         </div>
       </header>
