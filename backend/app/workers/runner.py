@@ -15,7 +15,10 @@ def run() -> None:
         event = dequeue(timeout=int(settings.worker_poll_interval))
         if event:
             logger.info("Processing %s", event.type.value)
-            handle_event(event)
+            try:
+                handle_event(event)
+            except Exception:
+                logger.exception("Worker loop caught error handling %s", event.type.value)
         else:
             time.sleep(settings.worker_poll_interval)
 

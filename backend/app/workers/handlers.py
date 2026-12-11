@@ -5,6 +5,7 @@ from app.queue.events import EventType, QueueEvent
 from app.services.diff_risk import analyze_pull_request
 from app.services.flakiness import record_test_outcomes
 from app.services.triage import analyze_workflow_run
+from app.db import tenant as _tenant  # noqa: F401 — register workspaces table on Base.metadata
 from app.db.session import SessionLocal
 
 logger = logging.getLogger(__name__)
